@@ -3,7 +3,7 @@ from pathlib import Path
 
 from sqlalchemy import (
     Boolean, DateTime, ForeignKey, Integer, String, Text,
-    UniqueConstraint, func, select, update, delete,
+    UniqueConstraint, func, select, update, delete, inspect,
 )
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -21,6 +21,9 @@ class BotRecord(Base):
     bot_user_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     username: Mapped[str] = mapped_column(String(128), default="")
     display_name: Mapped[str] = mapped_column(String(255), default="")
+    platform: Mapped[str] = mapped_column(
+        String(32), default="bale", server_default="bale", nullable=False
+    )
     encrypted_token: Mapped[str] = mapped_column(Text)
     token_fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -68,9 +71,23 @@ class Database:
         self.engine = create_async_engine(url, pool_pre_ping=True)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
 
+    @staticmethod
+    def _migrate_schema(connection):
+        """Apply additive migrations without dropping existing bot/user data."""
+        inspector = inspect(connection)
+        if "managed_bots" not in inspector.get_table_names():
+            return
+        columns = {column["name"] for column in inspector.get_columns("managed_bots")}
+        if "platform" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE managed_bots "
+                "ADD COLUMN platform VARCHAR(32) NOT NULL DEFAULT 'bale'"
+            )
+
     async def initialize(self):
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(self._migrate_schema)
 
     async def close(self):
         await self.engine.dispose()
@@ -96,6 +113,7 @@ class Database:
         fingerprint,
         limit=2,
         global_limit=100,
+        platform="bale",
     ):
         async with self.sessions() as session:
             async with session.begin():
@@ -132,6 +150,7 @@ class Database:
                     bot_user_id=str(me.id),
                     username=me.username or "",
                     display_name=me.first_name or "",
+                    platform=platform,
                     encrypted_token=encrypted_token,
                     token_fingerprint=fingerprint,
                     is_active=True,
