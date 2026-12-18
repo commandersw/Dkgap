@@ -109,9 +109,18 @@ def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
                     await bot.send_message(recipient, text)
                     sent += 1
                     await asyncio.sleep(0.08)
-                except Exception:
+                except Exception as exc:
                     failed += 1
-                    logger.debug("Broadcast failed for bot=%s recipient=%s", bot_id, recipient, exc_info=True)
+                    # Do not log exception text: some HTTP errors may contain
+                    # credential-bearing request URLs. The type and API code
+                    # are enough to identify the failure family safely.
+                    logger.warning(
+                        "Broadcast delivery failed: bot=%s recipient_id=%s error_type=%s error_code=%s",
+                        bot_id,
+                        recipient,
+                        type(exc).__name__,
+                        getattr(exc, "error_code", None),
+                    )
 
             await _answer(
                 message,
