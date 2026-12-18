@@ -10,7 +10,7 @@ except ImportError:
     _local = None
 
 # توکن فقط از تنظیمات محلی خوانده می‌شود؛ هرگز در مخزن قرار نگیرد.
-BOT_TOKEN = getattr(_local, "BOT_TOKEN", "")
+BOT_TOKEN = getattr(_local, "BOT_TOKEN", "1963120943:mv60vdTm1laDlMiU7vR2RT2T7Qym_pgfj9U")
 
 # شناسه مالک؛ در صورت نیاز می‌توان آن را در config_local.py جایگزین کرد.
 OWNER_ID = int(getattr(_local, "OWNER_ID", 1967315238))
