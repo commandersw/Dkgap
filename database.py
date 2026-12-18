@@ -147,7 +147,8 @@ class Database:
 
                 row = BotRecord(
                     owner_id=str(owner_id),
-                    bot_user_id=str(me.id),
+                    # Platform prefix prevents ID collisions between messengers.
+                    bot_user_id=f"{platform}:{me.id}",
                     username=me.username or "",
                     display_name=me.first_name or "",
                     platform=platform,
