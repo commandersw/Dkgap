@@ -43,6 +43,11 @@ async def on_message(message: Message):
             )
         return
 
+    if text == "/cancel":
+        waiting_for.pop(user_id, None)
+        await message.reply("عملیات لغو شد.", components=main_menu())
+        return
+
     if waiting_for.get(user_id) == "name":
         if not text or len(text) > MAX_NAME_LENGTH:
             await message.reply(
@@ -55,11 +60,6 @@ async def on_message(message: Message):
             f"تبریک {text}! پروفایل پایه‌ات ساخته شد. 🎉",
             components=main_menu(),
         )
-        return
-
-    if text == "/cancel":
-        waiting_for.pop(user_id, None)
-        await message.reply("عملیات لغو شد.", components=main_menu())
         return
 
     if waiting_for.get(user_id) == "support":
