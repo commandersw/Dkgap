@@ -142,9 +142,6 @@ class BotManager:
             platform = getattr(record, "platform", "bale") or "bale"
             bot = Bot(token, platform=platform)
 
-            from handlers.child import register_child_handlers
-            register_child_handlers(bot, record.id, str(record.owner_id), self)
-
             task = asyncio.create_task(
                 self._run_managed_bot(bot, record),
                 name=f"managed-bot-{platform}-{record.id}",
