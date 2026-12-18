@@ -100,6 +100,23 @@ class Database:
             rows = await session.scalars(query.order_by(BotRecord.id))
             return list(rows)
 
+    async def bot_counts(self, owner_id: str, platform: str):
+        async with self.sessions() as session:
+            total = await session.scalar(
+                select(func.count()).select_from(BotRecord).where(
+                    BotRecord.owner_id == str(owner_id),
+                    BotRecord.platform == platform,
+                )
+            )
+            active = await session.scalar(
+                select(func.count()).select_from(BotRecord).where(
+                    BotRecord.owner_id == str(owner_id),
+                    BotRecord.platform == platform,
+                    BotRecord.is_active.is_(True),
+                )
+            )
+            return int(total or 0), int(active or 0)
+
     async def get_bot(self, bot_id: int):
         async with self.sessions() as session:
             return await session.get(BotRecord, bot_id)
@@ -110,9 +127,10 @@ class Database:
         me,
         encrypted_token,
         fingerprint,
-        limit=2,
+        limit=10,
         global_limit=100,
         platform="bale",
+        active_limit=2,
     ):
         async with self.sessions() as session:
             async with session.begin():
@@ -134,6 +152,22 @@ class Database:
                 )
                 if int(count or 0) >= limit:
                     return False, "هر کاربر در این پلتفرم فقط می‌تواند ۲ ربات داشته باشد.", None
+
+                user_active_count = await session.scalar(
+                    select(func.count())
+                    .select_from(BotRecord)
+                    .where(
+                        BotRecord.owner_id == str(owner_id),
+                        BotRecord.platform == platform,
+                        BotRecord.is_active.is_(True),
+                    )
+                )
+                if int(user_active_count or 0) >= active_limit:
+                    return (
+                        False,
+                        f"حداکثر {active_limit} ربات می‌تواند هم‌زمان فعال باشد. ابتدا یکی را متوقف کن.",
+                        None,
+                    )
 
                 active_count = await session.scalar(
                     select(func.count())
