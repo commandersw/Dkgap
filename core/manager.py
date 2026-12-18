@@ -17,6 +17,7 @@ class BotManager:
         self.running = {}
         self.user_states = {}
         self._start_locks = {}
+        self._registration_locks = {}
         self._recent_updates = {}
 
     def set_state(self, bot_key, user_id, state):
@@ -81,45 +82,48 @@ class BotManager:
             )
 
     async def register(self, owner_id, token, platform):
-        current = await self.db.list_bots(owner_id, platform=platform)
-        if len(current) >= MAX_BOTS_PER_USER:
-            return False, "⛔ اسلات‌های شما در این پلتفرم پر است.", None
+        lock_key = (str(owner_id), str(platform))
+        lock = self._registration_locks.setdefault(lock_key, asyncio.Lock())
+        async with lock:
+            current = await self.db.list_bots(owner_id, platform=platform)
+            if len(current) >= MAX_BOTS_PER_USER:
+                return False, "⛔ اسلات‌های شما در این پلتفرم پر است.", None
 
-        candidate, me, error = await self.validate_token(token, platform)
-        if candidate is None:
-            return False, error, None
+            candidate, me, error = await self.validate_token(token, platform)
+            if candidate is None:
+                return False, error, None
 
-        try:
-            ok, msg, bot_id = await self.db.add_bot(
-                owner_id,
-                me,
-                self.cipher.encrypt(token.strip()),
-                self.cipher.fingerprint(token.strip()),
-                MAX_BOTS_PER_USER,
-                platform=platform,
-            )
-        finally:
             try:
-                await candidate.close()
+                ok, msg, bot_id = await self.db.add_bot(
+                    owner_id,
+                    me,
+                    self.cipher.encrypt(token.strip()),
+                    self.cipher.fingerprint(token.strip()),
+                    MAX_BOTS_PER_USER,
+                    platform=platform,
+                )
+            finally:
+                try:
+                    await candidate.close()
+                except Exception:
+                    logger.debug("Could not close token validation client", exc_info=True)
+
+            if not ok:
+                return False, msg, None
+
+            record = await self.db.get_bot(bot_id)
+            try:
+                await self.start_record(record)
             except Exception:
-                logger.debug("Could not close token validation client", exc_info=True)
+                logger.exception("Could not start newly registered bot id=%s", bot_id)
+                await self.db.set_active(bot_id, owner_id, False)
+                return False, (
+                    "توکن تأیید و ذخیره شد، اما اجرای ربات ناموفق بود. "
+                    "از بخش «ربات‌های من» وضعیت را بررسی و دوباره راه‌اندازی کن."
+                ), bot_id
 
-        if not ok:
-            return False, msg, None
-
-        record = await self.db.get_bot(bot_id)
-        try:
-            await self.start_record(record)
-        except Exception:
-            logger.exception("Could not start newly registered bot id=%s", bot_id)
-            await self.db.set_active(bot_id, owner_id, False)
-            return False, (
-                "توکن تأیید و ذخیره شد، اما اجرای ربات ناموفق بود. "
-                "از بخش «ربات‌های من» وضعیت را بررسی و دوباره راه‌اندازی کن."
-            ), bot_id
-
-        label = PLATFORM_LABELS.get(platform, platform)
-        return True, f"✅ ربات {label} @{me.username or me.first_name} ثبت و اجرا شد.", bot_id
+            label = PLATFORM_LABELS.get(platform, platform)
+            return True, f"✅ ربات {label} @{me.username or me.first_name} ثبت و اجرا شد.", bot_id
 
     async def get_owned_record(self, bot_id, owner_id):
         record = await self.db.get_bot(int(bot_id))
@@ -155,7 +159,7 @@ class BotManager:
 
     async def _run_managed_bot(self, bot, record):
         try:
-            await bot.run_async()
+            await bot.run_async(close_bots=False)
         except asyncio.CancelledError:
             raise
         except Exception:
