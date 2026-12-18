@@ -8,8 +8,8 @@ from sqlalchemy import select
 logger = logging.getLogger(__name__)
 
 class BotManager:
-    def __init__(self, db, cipher, owner_id):
-        self.db, self.cipher, self.owner_id = db, cipher, str(owner_id)
+    def __init__(self, db, cipher):
+        self.db, self.cipher = db, cipher
         self.running = {}
         self.user_states = {}
 
