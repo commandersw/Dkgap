@@ -1,10 +1,11 @@
 """تنظیمات اصلی ربات Dkgap."""
 
-# توکن ربات بله را بعداً اینجا قرار بده.
-BOT_TOKEN = "1963120943:mv60vdTm1laDlMiU7vR2RT2T7Qym_pgfj9U"
+# توکن را فقط در نسخه محلی این فایل روی گوشی وارد کن.
+# هرگز توکن را در GitHub منتشر نکن.
+BOT_TOKEN = ""
 
 # شناسه عددی مالک ربات
-OWNER_ID = 1967315238
+OWNER_ID = 0
 
 # مسیر پایگاه داده SQLite
 DATABASE_PATH = "data/dkgap.sqlite3"
