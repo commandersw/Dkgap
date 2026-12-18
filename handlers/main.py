@@ -45,6 +45,10 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
         text = message.text.strip()
         state = manager.get_state(state_key, uid)
 
+        # Commands such as /panel must never be mistaken for bot tokens.
+        if text.startswith("/"):
+            return
+
         if state == "awaiting_platform":
             if text == "انصراف":
                 manager.clear_state(state_key, uid)
@@ -84,9 +88,6 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                 selected_platform,
             )
             await message.answer(result, reply_markup=main_keyboard())
-            return
-
-        if text.startswith("/"):
             return
 
         if text == "➕ افزودن ربات":
