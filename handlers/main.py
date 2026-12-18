@@ -14,6 +14,29 @@ from keyboards import (
 logger = logging.getLogger(__name__)
 
 
+async def _delete_sensitive_message(message):
+    """Best-effort deletion of a private message containing a bot token."""
+    try:
+        delete_method = getattr(message, "delete", None)
+        if callable(delete_method):
+            result = delete_method()
+            if hasattr(result, "__await__"):
+                await result
+            return True
+        bot = getattr(message, "bot", None)
+        chat_id = getattr(message, "chat_id", None)
+        message_id = getattr(message, "message_id", None)
+        delete_method = getattr(bot, "delete_message", None)
+        if callable(delete_method) and chat_id is not None and message_id is not None:
+            result = delete_method(chat_id, message_id)
+            if hasattr(result, "__await__"):
+                await result
+            return True
+    except Exception:
+        logger.warning("Could not delete a private token message on this platform")
+    return False
+
+
 async def _answer(message, text, **kwargs):
     # Rubika's normalized Message.answer() always adds reply_to_message_id.
     # Send through the bound Bot facade instead, so the platform renderer can
@@ -170,6 +193,8 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                 return
 
             manager.clear_state(platform, uid)
+            # Remove the credential message before token validation or logging.
+            token_message_deleted = await _delete_sensitive_message(message)
             try:
                 ok, result, bot_id = await manager.register(uid, text, platform)
             except Exception:
@@ -180,6 +205,8 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                     reply_markup=main_keyboard(),
                 )
                 return
+            if not token_message_deleted:
+                result += "\\n⚠️ پیام توکن به‌صورت خودکار حذف نشد؛ آن را دستی از گفت‌وگو پاک کن."
             await _answer(message, result, reply_markup=main_keyboard())
             return
         if state == "awaiting_token" and text in menu_buttons:
