@@ -44,7 +44,7 @@ class BotManager:
         now = time.monotonic()
         previous = self._recent_updates.get(key)
         if previous is not None and now - previous < ttl:
-            logger.warning("Duplicate update ignored: bot=%s message=%s", bot_key, message_id)
+            logger.debug("Duplicate update ignored: bot=%s message=%s", bot_key, message_id)
             return False
 
         self._recent_updates[key] = now
@@ -158,22 +158,65 @@ class BotManager:
             return True
 
     async def _run_managed_bot(self, bot, record):
-        try:
-            await bot.run_async(close_bots=False)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception(
-                "Managed bot polling crashed: id=%s platform=%s",
-                record.id,
-                getattr(record, "platform", "bale"),
-            )
-            raise
-        finally:
+        """Keep an active child bot alive across transient polling failures."""
+        platform = getattr(record, "platform", "bale") or "bale"
+        token = self.cipher.decrypt(record.encrypted_token)
+        current_bot = bot
+        delay = 2.0
+
+        while True:
+            cycle_started = time.monotonic()
             try:
-                await bot.close()
+                from handlers.child import register_child_handlers
+
+                register_child_handlers(
+                    current_bot,
+                    record.id,
+                    str(record.owner_id),
+                    self,
+                )
+                logger.info(
+                    "Starting managed bot polling: id=%s platform=%s",
+                    record.id,
+                    platform,
+                )
+                await current_bot.run_async(close_bots=False)
+                logger.warning(
+                    "Managed bot polling ended; restarting: id=%s platform=%s",
+                    record.id,
+                    platform,
+                )
+            except asyncio.CancelledError:
+                raise
             except Exception:
-                logger.debug("Could not close managed bot id=%s", record.id, exc_info=True)
+                logger.exception(
+                    "Managed bot polling failed: id=%s platform=%s; retrying in %.1f seconds",
+                    record.id,
+                    platform,
+                    delay,
+                )
+            finally:
+                try:
+                    await current_bot.close()
+                except Exception:
+                    logger.debug(
+                        "Could not close managed bot id=%s",
+                        record.id,
+                        exc_info=True,
+                    )
+
+            if time.monotonic() - cycle_started >= 60:
+                delay = 2.0
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 60.0)
+
+            # A fresh client is required after close(); reusing the old
+            # transport would make every subsequent polling attempt fail.
+            current_bot = Bot(token, platform=platform)
+            self.running[record.id] = (
+                current_bot,
+                asyncio.current_task(),
+            )
 
     def _task_done(self, bot_id, owner_id, task):
         current = self.running.get(bot_id)
