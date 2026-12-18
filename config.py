@@ -1,7 +1,7 @@
 """تنظیمات اصلی ربات Dkgap."""
 
 # توکن ربات بله
-BOT_TOKEN = ""
+BOT_TOKEN = "1963120943:mv60vdTm1laDlMiU7vR2RT2T7Qym_pgfj9U"
 
 # شناسه عددی مالک ربات
 OWNER_ID = 1967315238
