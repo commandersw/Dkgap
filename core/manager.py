@@ -3,7 +3,7 @@ import logging
 import time
 
 from utils.bot_factory import create_bot
-from config import MAX_BOTS_PER_USER, PLATFORM_LABELS
+from config import MAX_BOTS_PER_USER, MAX_ACTIVE_BOTS_PER_USER, PLATFORM_LABELS
 from database import BotRecord
 from sqlalchemy import select
 from utils.platform_support import is_platform_supported, unsupported_platform_message
@@ -108,6 +108,7 @@ class BotManager:
                     self.cipher.fingerprint(token.strip()),
                     MAX_BOTS_PER_USER,
                     platform=platform,
+                    active_limit=MAX_ACTIVE_BOTS_PER_USER,
                 )
             finally:
                 try:
@@ -274,6 +275,9 @@ class BotManager:
         if not record:
             return False, "ربات موردنظر پیدا نشد یا متعلق به شما نیست."
         try:
+            _, active_count = await self.db.bot_counts(owner_id, record.platform)
+            if not record.is_active and active_count >= MAX_ACTIVE_BOTS_PER_USER:
+                return False, f"⛔ فقط {MAX_ACTIVE_BOTS_PER_USER} ربات می‌تواند هم‌زمان فعال باشد. ابتدا یکی را متوقف کن."
             await self.db.set_active(record.id, owner_id, True)
             await self.start_record(record)
             return True, "▶️ ربات با موفقیت راه‌اندازی شد."
@@ -286,6 +290,9 @@ class BotManager:
         record = await self.get_owned_record(bot_id, owner_id)
         if not record:
             return False, "ربات موردنظر پیدا نشد یا متعلق به شما نیست."
+        _, active_count = await self.db.bot_counts(owner_id, record.platform)
+        if not record.is_active and active_count >= MAX_ACTIVE_BOTS_PER_USER:
+            return False, f"⛔ فقط {MAX_ACTIVE_BOTS_PER_USER} ربات می‌تواند هم‌زمان فعال باشد. ابتدا یکی را متوقف کن."
         await self.stop(record.id)
         try:
             await self.db.set_active(record.id, owner_id, True)
