@@ -219,13 +219,15 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                 await show_bot_details(message, record)
             elif action == "resume":
                 ok, result = await manager.resume(bot_id, uid)
-                await _answer(message, result, reply_markup=bot_actions_keyboard(bot_id, ok or record.is_active))
+                fresh = await manager.get_owned_record(bot_id, uid)
+                await _answer(message, result, reply_markup=bot_actions_keyboard(bot_id, bool(fresh and fresh.is_active)))
             elif action == "pause":
                 ok, result = await manager.pause(bot_id, uid)
                 await _answer(message, result, reply_markup=bot_actions_keyboard(bot_id, False))
             elif action == "restart":
                 ok, result = await manager.restart(bot_id, uid)
-                await _answer(message, result, reply_markup=bot_actions_keyboard(bot_id, ok))
+                fresh = await manager.get_owned_record(bot_id, uid)
+                await _answer(message, result, reply_markup=bot_actions_keyboard(bot_id, bool(fresh and fresh.is_active)))
             elif action == "stats":
                 stats = await manager.db.get_stats(bot_id)
                 await _answer(
