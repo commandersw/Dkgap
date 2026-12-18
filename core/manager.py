@@ -67,7 +67,10 @@ class BotManager:
                 platform=platform,
             )
         finally:
-            await candidate.close()
+            try:
+                await candidate.close()
+            except Exception:
+                logger.exception("Could not close token validation client")
 
         if not ok:
             return False, msg, None
