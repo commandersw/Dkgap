@@ -1,4 +1,4 @@
-"""Small compatibility patches for confirmed Peyk polling edge cases."""
+"""Runtime compatibility helpers for platform-specific Peyk behavior."""
 
 import logging
 
@@ -6,11 +6,13 @@ logger = logging.getLogger(__name__)
 
 
 def install_polling_compat():
-    """Avoid calling Splus getWebhookInfo, which is not in its confirmed API surface.
+    """Install a narrowly-scoped Splus polling preparation fallback.
 
-    Splus confirms deleteWebhook and getUpdates, but the installed Peyk polling
-    preparation currently probes getWebhookInfo before starting. Remove any
-    webhook directly through the confirmed deleteWebhook method instead.
+    Peyk's generic polling preparation probes getWebhookInfo. That method is
+    not part of the confirmed Splus Bot API surface. Splus does expose
+    deleteWebhook and getUpdates, so try webhook cleanup directly. A cleanup
+    failure is logged but must not prevent the poller from attempting
+    getUpdates; the polling transport will report/retry any real API failure.
     """
     from peyk.dispatcher import polling
 
@@ -20,9 +22,22 @@ def install_polling_compat():
 
     async def prepare_polling(bot, *, skip_updates):
         if bot.platform == "splus":
-            await bot.client.delete_webhook(drop_pending_updates=skip_updates)
-            logger.info("splus: removed webhook before polling")
+            try:
+                result = await bot.client.delete_webhook(
+                    drop_pending_updates=skip_updates
+                )
+                logger.info(
+                    "splus webhook cleanup completed (result=%s, skip_updates=%s)",
+                    result,
+                    skip_updates,
+                )
+            except Exception:
+                logger.warning(
+                    "splus webhook cleanup failed; continuing to getUpdates polling",
+                    exc_info=True,
+                )
             return
+
         await current(bot, skip_updates=skip_updates)
 
     prepare_polling._dkgap_compat = True
