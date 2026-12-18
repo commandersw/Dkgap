@@ -18,6 +18,7 @@ MENU.add(MenuKeyboardButton("پشتیبانی"))
 
 bot = Bot(token=BOT_TOKEN)
 waiting_for = {}
+report_targets = {}
 
 
 def main_menu():
@@ -65,6 +66,7 @@ async def on_message(message: Message):
 
     if text == "/cancel":
         waiting_for.pop(user_id, None)
+        report_targets.pop(user_id, None)
         await message.reply("عملیات لغو شد.", components=main_menu())
         return
 
@@ -224,7 +226,7 @@ async def on_message(message: Message):
                 f"دلیل گزارش باید بین ۱ تا {MAX_REPORT_LENGTH} نویسه باشد."
             )
             return
-        post_id = waiting_for.pop(user_id + 1, None)
+        post_id = report_targets.pop(user_id, None)
         waiting_for.pop(user_id, None)
         if not post_id or not database.get_post(post_id):
             await message.reply("پست موردنظر پیدا نشد. دوباره /report را اجرا کن.")
@@ -280,7 +282,7 @@ async def on_message(message: Message):
             await message.reply("پستی با این شماره پیدا نشد.")
             return
         waiting_for[user_id] = "report"
-        waiting_for[user_id + 1] = post_id
+        report_targets[user_id] = post_id
         await message.reply("دلیل گزارش را کوتاه بنویس. برای لغو /cancel")
         return
 
