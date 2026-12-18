@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 
 from peyk import Bot
 from config import MAX_BOTS_PER_USER, PLATFORM_LABELS
@@ -11,18 +12,48 @@ logger = logging.getLogger(__name__)
 
 class BotManager:
     def __init__(self, db, cipher):
-        self.db, self.cipher = db, cipher
+        self.db = db
+        self.cipher = cipher
         self.running = {}
         self.user_states = {}
+        self._start_locks = {}
+        self._recent_updates = {}
 
     def set_state(self, bot_key, user_id, state):
-        self.user_states[(bot_key, str(user_id))] = state
+        self.user_states[(str(bot_key), str(user_id))] = state
 
     def get_state(self, bot_key, user_id):
-        return self.user_states.get((bot_key, str(user_id)))
+        return self.user_states.get((str(bot_key), str(user_id)))
 
     def clear_state(self, bot_key, user_id):
-        self.user_states.pop((bot_key, str(user_id)), None)
+        self.user_states.pop((str(bot_key), str(user_id)), None)
+
+    def claim_message(self, bot_key, message, ttl=90):
+        """Ignore duplicate deliveries of the same platform message/update."""
+        message_id = getattr(message, "message_id", None)
+        if message_id is None:
+            message_id = getattr(message, "id", None)
+        if message_id is None:
+            return True
+
+        sender = getattr(message, "from_user", None)
+        sender_id = getattr(sender, "id", "") if sender else ""
+        chat_id = getattr(message, "chat_id", None) or sender_id
+        key = (str(bot_key), str(chat_id), str(message_id))
+        now = time.monotonic()
+        previous = self._recent_updates.get(key)
+        if previous is not None and now - previous < ttl:
+            logger.warning("Duplicate update ignored: bot=%s message=%s", bot_key, message_id)
+            return False
+
+        self._recent_updates[key] = now
+        if len(self._recent_updates) > 5000:
+            cutoff = now - ttl
+            self._recent_updates = {
+                item: seen for item, seen in self._recent_updates.items()
+                if seen >= cutoff
+            }
+        return True
 
     async def validate_token(self, token, platform):
         token = token.strip()
@@ -37,11 +68,12 @@ class BotManager:
             me = await asyncio.wait_for(candidate.me(), timeout=25)
             return candidate, me, "OK"
         except Exception:
+            logger.exception("Token validation failed for platform=%s", platform)
             if candidate is not None:
                 try:
                     await candidate.close()
                 except Exception:
-                    pass
+                    logger.debug("Could not close validation client", exc_info=True)
             label = PLATFORM_LABELS.get(platform, platform)
             return None, None, (
                 f"توکن ربات {label} تأیید نشد یا API آن در دسترس نیست؛ "
@@ -51,7 +83,7 @@ class BotManager:
     async def register(self, owner_id, token, platform):
         current = await self.db.list_bots(owner_id, platform=platform)
         if len(current) >= MAX_BOTS_PER_USER:
-            return False, "⛔ هر کاربر حداکثر ۲ ربات دارد و اسلات‌های شما پر است.", None
+            return False, "⛔ اسلات‌های شما در این پلتفرم پر است.", None
 
         candidate, me, error = await self.validate_token(token, platform)
         if candidate is None:
@@ -70,67 +102,147 @@ class BotManager:
             try:
                 await candidate.close()
             except Exception:
-                logger.exception("Could not close token validation client")
+                logger.debug("Could not close token validation client", exc_info=True)
 
         if not ok:
             return False, msg, None
 
         record = await self.db.get_bot(bot_id)
-        await self.start_record(record)
+        try:
+            await self.start_record(record)
+        except Exception:
+            logger.exception("Could not start newly registered bot id=%s", bot_id)
+            await self.db.set_active(bot_id, owner_id, False)
+            return False, (
+                "توکن تأیید و ذخیره شد، اما اجرای ربات ناموفق بود. "
+                "از بخش «ربات‌های من» وضعیت را بررسی و دوباره راه‌اندازی کن."
+            ), bot_id
+
         label = PLATFORM_LABELS.get(platform, platform)
         return True, f"✅ ربات {label} @{me.username or me.first_name} ثبت و اجرا شد.", bot_id
 
+    async def get_owned_record(self, bot_id, owner_id):
+        record = await self.db.get_bot(int(bot_id))
+        if not record or str(record.owner_id) != str(owner_id):
+            return None
+        return record
+
     async def start_record(self, record):
-        current = self.running.get(record.id)
-        if current and not current[1].done():
+        lock = self._start_locks.setdefault(record.id, asyncio.Lock())
+        async with lock:
+            current = self.running.get(record.id)
+            if current and not current[1].done():
+                return True
+
+            token = self.cipher.decrypt(record.encrypted_token)
+            platform = getattr(record, "platform", "bale") or "bale"
+            bot = Bot(token, platform=platform)
+
+            from handlers.child import register_child_handlers
+            register_child_handlers(bot, record.id, str(record.owner_id), self)
+
+            task = asyncio.create_task(
+                self._run_managed_bot(bot, record),
+                name=f"managed-bot-{platform}-{record.id}",
+            )
+            self.running[record.id] = (bot, task)
+            task.add_done_callback(
+                lambda done, bid=record.id, owner=record.owner_id:
+                    self._task_done(bid, owner, done)
+            )
+            logger.info("Started managed bot id=%s platform=%s", record.id, platform)
+            return True
+
+    async def _run_managed_bot(self, bot, record):
+        try:
+            await bot.run_async()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "Managed bot polling crashed: id=%s platform=%s",
+                record.id,
+                getattr(record, "platform", "bale"),
+            )
+            raise
+        finally:
+            try:
+                await bot.close()
+            except Exception:
+                logger.debug("Could not close managed bot id=%s", record.id, exc_info=True)
+
+    def _task_done(self, bot_id, owner_id, task):
+        current = self.running.get(bot_id)
+        if current and current[1] is task:
+            self.running.pop(bot_id, None)
+
+        if task.cancelled():
             return
 
-        token = self.cipher.decrypt(record.encrypted_token)
-        platform = getattr(record, "platform", "bale") or "bale"
-        bot = Bot(token, platform=platform)
-
-        from handlers.child import register_child_handlers
-        register_child_handlers(bot, record.id, str(record.owner_id), self)
-
-        task = asyncio.create_task(
-            bot.run_async(),
-            name=f"managed-bot-{platform}-{record.id}",
-        )
-        self.running[record.id] = (bot, task)
-        task.add_done_callback(
-            lambda done, bid=record.id: self._task_done(bid, done)
-        )
-        logger.info(
-            "Started managed bot id=%s platform=%s",
-            record.id,
-            platform,
-        )
-
-    def _task_done(self, bot_id, task):
         try:
             error = task.exception()
         except asyncio.CancelledError:
             error = None
         if error:
-            logger.error("Managed bot %s stopped: %s", bot_id, error)
-        current = self.running.get(bot_id)
-        if current and current[1] is task:
-            self.running.pop(bot_id, None)
+            logger.error("Managed bot %s stopped with an error: %r", bot_id, error)
+        else:
+            logger.warning("Managed bot %s polling ended unexpectedly", bot_id)
+
+        try:
+            asyncio.get_running_loop().create_task(
+                self.db.set_active(bot_id, owner_id, False)
+            )
+        except RuntimeError:
+            logger.debug("Event loop closed before bot status could be updated")
 
     async def stop(self, bot_id):
-        item = self.running.pop(bot_id, None)
+        item = self.running.pop(int(bot_id), None)
         if not item:
-            return
-        bot, task = item
+            return False
+        _, task = item
         task.cancel()
         try:
             await task
-        except (asyncio.CancelledError, Exception):
+        except asyncio.CancelledError:
             pass
-        try:
-            await bot.close()
         except Exception:
-            logger.exception("Could not close managed bot id=%s", bot_id)
+            logger.debug("Managed bot stopped after an exception", exc_info=True)
+        return True
+
+    async def pause(self, bot_id, owner_id):
+        record = await self.get_owned_record(bot_id, owner_id)
+        if not record:
+            return False, "ربات موردنظر پیدا نشد یا متعلق به شما نیست."
+        await self.db.set_active(record.id, owner_id, False)
+        await self.stop(record.id)
+        return True, "⏸ ربات با موفقیت متوقف شد."
+
+    async def resume(self, bot_id, owner_id):
+        record = await self.get_owned_record(bot_id, owner_id)
+        if not record:
+            return False, "ربات موردنظر پیدا نشد یا متعلق به شما نیست."
+        try:
+            await self.db.set_active(record.id, owner_id, True)
+            await self.start_record(record)
+            return True, "▶️ ربات با موفقیت راه‌اندازی شد."
+        except Exception:
+            logger.exception("Could not resume managed bot id=%s", record.id)
+            await self.db.set_active(record.id, owner_id, False)
+            return False, "اجرای ربات ناموفق بود. توکن و وضعیت سرویس پلتفرم را بررسی کن."
+
+    async def restart(self, bot_id, owner_id):
+        record = await self.get_owned_record(bot_id, owner_id)
+        if not record:
+            return False, "ربات موردنظر پیدا نشد یا متعلق به شما نیست."
+        await self.stop(record.id)
+        try:
+            await self.db.set_active(record.id, owner_id, True)
+            await self.start_record(record)
+            return True, "🔄 ربات با موفقیت راه‌اندازی مجدد شد."
+        except Exception:
+            logger.exception("Could not restart managed bot id=%s", record.id)
+            await self.db.set_active(record.id, owner_id, False)
+            return False, "راه‌اندازی مجدد ناموفق بود. توکن و وضعیت سرویس پلتفرم را بررسی کن."
 
     async def stop_all(self):
         for bot_id in list(self.running):
@@ -155,8 +267,8 @@ class BotManager:
                 )
 
     async def delete(self, bot_id, owner_id):
-        record = await self.db.get_bot(bot_id)
-        if not record or str(record.owner_id) != str(owner_id):
+        record = await self.get_owned_record(bot_id, owner_id)
+        if not record:
             return False
-        await self.stop(bot_id)
-        return await self.db.delete_bot(bot_id, owner_id)
+        await self.stop(record.id)
+        return await self.db.delete_bot(record.id, owner_id)
