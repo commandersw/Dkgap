@@ -1,11 +1,28 @@
 from peyk.keyboard import ReplyKeyboardBuilder
 
+
 def main_keyboard():
-    return (ReplyKeyboardBuilder(resize_keyboard=True, is_persistent=True)
-        .button(text="➕ افزودن ربات").button(text="🤖 ربات‌های من").row()
-        .button(text="📖 راهنمای استفاده").button(text="🎧 پشتیبانی").as_markup())
+    keyboard = ReplyKeyboardBuilder(resize_keyboard=True, is_persistent=True)
+    keyboard.button(text="➕ افزودن ربات")
+    keyboard.button(text="🤖 ربات‌های من")
+    keyboard.row()
+    keyboard.button(text="📖 راهنمای استفاده")
+    keyboard.button(text="🎧 پشتیبانی")
+    return keyboard.as_markup()
+
 
 def owner_keyboard():
-    return (ReplyKeyboardBuilder(resize_keyboard=True, is_persistent=True)
-        .button(text="⚙️ مدیریت ربات").button(text="📊 آمار اعضا").row()
-        .button(text="📢 ارسال همگانی").button(text="🗑️ حذف ربات").as_markup())
+    keyboard = ReplyKeyboardBuilder(resize_keyboard=True, is_persistent=True)
+    keyboard.button(text="⚙️ مدیریت ربات")
+    keyboard.button(text="📊 آمار اعضا")
+    keyboard.row()
+    keyboard.button(text="📢 ارسال همگانی")
+    keyboard.button(text="🗑️ حذف ربات")
+    return keyboard.as_markup()
+
+
+def action_cancel_keyboard():
+    keyboard = ReplyKeyboardBuilder(resize_keyboard=True, is_persistent=True)
+    keyboard.button(text="تأیید حذف")
+    keyboard.button(text="انصراف")
+    return keyboard.as_markup()
