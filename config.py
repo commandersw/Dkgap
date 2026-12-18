@@ -44,18 +44,18 @@ PLATFORM_LABELS = {
     "splus": "سروش‌پلاس",
 }
 
+
 def get_enabled_main_bots():
     """Return enabled main-bot configurations as (platform, token, label)."""
+    configured = (
+        ("bale", BALE, BALE_BOT_TOKEN or MAIN_BOT_TOKEN),
+        ("telegram", TELEGRAM, TELEGRAM_BOT_TOKEN),
+        ("rubika", RUBIKA, RUBIKA_BOT_TOKEN),
+        ("splus", SPLUS, SPLUS_BOT_TOKEN),
+    )
     return [
-        ("bale", (BALE_BOT_TOKEN or MAIN_BOT_TOKEN).strip(), PLATFORM_LABELS["bale"])
-        for _ in [0] if BALE
-    ] + [
         (platform, token.strip(), PLATFORM_LABELS[platform])
-        for platform, enabled, token in (
-            ("telegram", TELEGRAM, TELEGRAM_BOT_TOKEN),
-            ("rubika", RUBIKA, RUBIKA_BOT_TOKEN),
-            ("splus", SPLUS, SPLUS_BOT_TOKEN),
-        )
+        for platform, enabled, token in configured
         if enabled
     ]
 
@@ -69,7 +69,9 @@ def validate_config():
 
     enabled = get_enabled_main_bots()
     if not enabled:
-        missing.append("حداقل یکی از سوییچ‌های BALE / TELEGRAM / RUBIKA / SPLUS باید True باشد")
+        missing.append(
+            "حداقل یکی از سوییچ‌های BALE / TELEGRAM / RUBIKA / SPLUS باید True باشد"
+        )
     for platform, token, label in enabled:
         if not token:
             missing.append(f"توکن ربات مادر {label} در config.py")
