@@ -6,6 +6,7 @@ from peyk import Bot
 from config import MAX_BOTS_PER_USER, PLATFORM_LABELS
 from database import BotRecord
 from sqlalchemy import select
+from utils.platform_support import is_platform_supported, unsupported_platform_message
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +61,8 @@ class BotManager:
         token = token.strip()
         if platform not in PLATFORM_LABELS:
             return None, None, "پلتفرم انتخاب‌شده پشتیبانی نمی‌شود."
+        if not is_platform_supported(platform):
+            return None, None, unsupported_platform_message(platform)
         if len(token) < 15:
             return None, None, "توکن معتبر به نظر نمی‌رسد."
 
@@ -69,8 +72,6 @@ class BotManager:
             me = await asyncio.wait_for(candidate.me(), timeout=25)
             return candidate, me, "OK"
         except Exception as exc:
-            # Do not log the exception text here: HTTP errors can include the
-            # request URL, which may contain the bot token.
             logger.warning(
                 "Token validation failed for platform=%s (%s)",
                 platform,
@@ -146,6 +147,9 @@ class BotManager:
 
             token = self.cipher.decrypt(record.encrypted_token)
             platform = getattr(record, "platform", "bale") or "bale"
+            if not is_platform_supported(platform):
+                raise RuntimeError(unsupported_platform_message(platform))
+
             bot = Bot(token, platform=platform)
 
             task = asyncio.create_task(
@@ -213,8 +217,6 @@ class BotManager:
             await asyncio.sleep(delay)
             delay = min(delay * 2, 60.0)
 
-            # A fresh client is required after close(); reusing the old
-            # transport would make every subsequent polling attempt fail.
             current_bot = Bot(token, platform=platform)
             self.running[record.id] = (
                 current_bot,
@@ -276,7 +278,7 @@ class BotManager:
             await self.start_record(record)
             return True, "▶️ ربات با موفقیت راه‌اندازی شد."
         except Exception:
-            logger.exception("Could not resume managed bot id=%s", record.id)
+            logger.exception("Could not resume managed bot id=%s", bot_id)
             await self.db.set_active(record.id, owner_id, False)
             return False, "اجرای ربات ناموفق بود. توکن و وضعیت سرویس پلتفرم را بررسی کن."
 
@@ -290,7 +292,7 @@ class BotManager:
             await self.start_record(record)
             return True, "🔄 ربات با موفقیت راه‌اندازی مجدد شد."
         except Exception:
-            logger.exception("Could not restart managed bot id=%s", record.id)
+            logger.exception("Could not restart managed bot id=%s", bot_id)
             await self.db.set_active(record.id, owner_id, False)
             return False, "راه‌اندازی مجدد ناموفق بود. توکن و وضعیت سرویس پلتفرم را بررسی کن."
 
