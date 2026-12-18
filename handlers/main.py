@@ -206,7 +206,7 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                 )
                 return
             if not token_message_deleted:
-                result += "\\n⚠️ پیام توکن به‌صورت خودکار حذف نشد؛ آن را دستی از گفت‌وگو پاک کن."
+                result += "\n⚠️ پیام توکن به‌صورت خودکار حذف نشد؛ آن را دستی از گفت‌وگو پاک کن."
             await _answer(message, result, reply_markup=main_keyboard())
             return
         if state == "awaiting_token" and text in menu_buttons:
