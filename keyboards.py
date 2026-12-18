@@ -21,7 +21,13 @@ def owner_keyboard():
     return keyboard.as_markup()
 
 
-def action_cancel_keyboard():
+def cancel_keyboard():
+    keyboard = ReplyKeyboardBuilder(resize_keyboard=True, is_persistent=True)
+    keyboard.button(text="انصراف")
+    return keyboard.as_markup()
+
+
+def confirm_delete_keyboard():
     keyboard = ReplyKeyboardBuilder(resize_keyboard=True, is_persistent=True)
     keyboard.button(text="تأیید حذف")
     keyboard.button(text="انصراف")
