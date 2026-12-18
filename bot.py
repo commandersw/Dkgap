@@ -170,6 +170,21 @@ async def on_message(message: Message):
         await message.reply(f"حساب {target_id} {state}.")
         return
 
+    if text.startswith("/report "):
+        parts = text.split(maxsplit=1)
+        try:
+            post_id = int(parts[1])
+        except (IndexError, ValueError):
+            await message.reply("فرمت گزارش: /report شماره_پست")
+            return
+        if not database.get_post(post_id):
+            await message.reply("پستی با این شماره پیدا نشد.")
+            return
+        waiting_for[user_id] = "report"
+        report_targets[user_id] = post_id
+        await message.reply("دلیل گزارش را کوتاه بنویس. برای لغو /cancel")
+        return
+
     if waiting_for.get(user_id) == "name":
         if not text or len(text) > MAX_NAME_LENGTH:
             await message.reply(
@@ -269,21 +284,6 @@ async def on_message(message: Message):
             "چت خصوصی یا اتصال ناشناس بین افراد وجود نداره.\n"
             "برای لغو /cancel رو بفرست."
         )
-        return
-
-    if text.startswith("/report "):
-        parts = text.split(maxsplit=1)
-        try:
-            post_id = int(parts[1])
-        except (IndexError, ValueError):
-            await message.reply("فرمت گزارش: /report شماره_پست")
-            return
-        if not database.get_post(post_id):
-            await message.reply("پستی با این شماره پیدا نشد.")
-            return
-        waiting_for[user_id] = "report"
-        report_targets[user_id] = post_id
-        await message.reply("دلیل گزارش را کوتاه بنویس. برای لغو /cancel")
         return
 
     if text.startswith("/reply ") and user_id == OWNER_ID:
