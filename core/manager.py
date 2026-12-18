@@ -68,8 +68,14 @@ class BotManager:
             candidate = Bot(token, platform=platform)
             me = await asyncio.wait_for(candidate.me(), timeout=25)
             return candidate, me, "OK"
-        except Exception:
-            logger.exception("Token validation failed for platform=%s", platform)
+        except Exception as exc:
+            # Do not log the exception text here: HTTP errors can include the
+            # request URL, which may contain the bot token.
+            logger.warning(
+                "Token validation failed for platform=%s (%s)",
+                platform,
+                type(exc).__name__,
+            )
             if candidate is not None:
                 try:
                     await candidate.close()
