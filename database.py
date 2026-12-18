@@ -56,6 +56,43 @@ class BotUser(Base):
     message_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class BotAdmin(Base):
+    __tablename__ = "bot_admins"
+    __table_args__ = (UniqueConstraint("bot_id", "user_id", name="uq_bot_admin"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bot_id: Mapped[int] = mapped_column(ForeignKey("managed_bots.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    username: Mapped[str] = mapped_column(String(128), default="")
+    level: Mapped[int] = mapped_column(Integer, default=3)
+
+
+class BotBan(Base):
+    __tablename__ = "bot_bans"
+    __table_args__ = (UniqueConstraint("bot_id", "user_id", name="uq_bot_ban"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bot_id: Mapped[int] = mapped_column(ForeignKey("managed_bots.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class BotButton(Base):
+    __tablename__ = "bot_buttons"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bot_id: Mapped[int] = mapped_column(ForeignKey("managed_bots.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(128))
+    response: Mapped[str] = mapped_column(Text, default="")
+    is_ticket: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class BotTicket(Base):
+    __tablename__ = "bot_tickets"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bot_id: Mapped[int] = mapped_column(ForeignKey("managed_bots.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
 class Database:
     def __init__(self, url: str):
         if url.startswith("postgres://"):
@@ -279,6 +316,83 @@ class Database:
                 "today_new": int(new or 0),
                 "active_today": int(active or 0),
             }
+
+
+    async def add_admin(self, bot_id, user_id, level=3, username=""):
+        async with self.sessions() as session:
+            row = await session.scalar(select(BotAdmin).where(BotAdmin.bot_id == bot_id, BotAdmin.user_id == str(user_id)))
+            if row:
+                row.level = int(level)
+                row.username = username or row.username
+            else:
+                session.add(BotAdmin(bot_id=bot_id, user_id=str(user_id), level=int(level), username=username or ""))
+            await session.commit()
+            return True
+
+    async def list_admins(self, bot_id):
+        async with self.sessions() as session:
+            rows = await session.scalars(select(BotAdmin).where(BotAdmin.bot_id == bot_id).order_by(BotAdmin.level))
+            return list(rows)
+
+    async def get_admin(self, bot_id, user_id):
+        async with self.sessions() as session:
+            return await session.scalar(select(BotAdmin).where(BotAdmin.bot_id == bot_id, BotAdmin.user_id == str(user_id)))
+
+    async def remove_admin(self, bot_id, user_id):
+        async with self.sessions() as session:
+            result = await session.execute(delete(BotAdmin).where(BotAdmin.bot_id == bot_id, BotAdmin.user_id == str(user_id)))
+            await session.commit()
+            return bool(result.rowcount)
+
+    async def set_banned(self, bot_id, user_id, banned=True):
+        async with self.sessions() as session:
+            if banned:
+                exists = await session.scalar(select(BotBan).where(BotBan.bot_id == bot_id, BotBan.user_id == str(user_id)))
+                if not exists:
+                    session.add(BotBan(bot_id=bot_id, user_id=str(user_id)))
+            else:
+                await session.execute(delete(BotBan).where(BotBan.bot_id == bot_id, BotBan.user_id == str(user_id)))
+            await session.commit()
+            return True
+
+    async def is_banned(self, bot_id, user_id):
+        async with self.sessions() as session:
+            return bool(await session.scalar(select(BotBan.id).where(BotBan.bot_id == bot_id, BotBan.user_id == str(user_id))))
+
+    async def list_users(self, bot_id, offset=0, limit=10):
+        async with self.sessions() as session:
+            rows = await session.scalars(select(BotUser).where(BotUser.bot_id == bot_id).order_by(BotUser.last_seen.desc()).offset(offset).limit(limit))
+            return list(rows)
+
+    async def find_users(self, bot_id, query, limit=20):
+        async with self.sessions() as session:
+            rows = await session.scalars(select(BotUser).where(BotUser.bot_id == bot_id, BotUser.user_id.contains(str(query))).limit(limit))
+            return list(rows)
+
+    async def save_button(self, bot_id, label, response="", is_ticket=False):
+        async with self.sessions() as session:
+            if is_ticket:
+                await session.execute(update(BotButton).where(BotButton.bot_id == bot_id).values(is_ticket=False))
+            row = BotButton(bot_id=bot_id, label=label, response=response, is_ticket=is_ticket)
+            session.add(row)
+            await session.commit()
+            return row.id
+
+    async def list_buttons(self, bot_id):
+        async with self.sessions() as session:
+            rows = await session.scalars(select(BotButton).where(BotButton.bot_id == bot_id).order_by(BotButton.id))
+            return list(rows)
+
+    async def get_button(self, bot_id, label):
+        async with self.sessions() as session:
+            return await session.scalar(select(BotButton).where(BotButton.bot_id == bot_id, BotButton.label == label))
+
+    async def add_ticket(self, bot_id, user_id, content):
+        async with self.sessions() as session:
+            row = BotTicket(bot_id=bot_id, user_id=str(user_id), content=content)
+            session.add(row)
+            await session.commit()
+            return row.id
 
     async def user_ids(self, bot_id):
         async with self.sessions() as session:
