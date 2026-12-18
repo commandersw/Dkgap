@@ -14,10 +14,35 @@ logger = logging.getLogger(__name__)
 
 
 async def _answer(message, text, **kwargs):
+    # Rubika's normalized Message.answer() always adds reply_to_message_id.
+    # Send through the bound Bot facade instead, so the platform renderer can
+    # produce a native chat_keypad and the request does not depend on reply
+    # metadata being accepted by every Rubika chat/update type.
+    bot = getattr(message, "bot", None)
+    if getattr(bot, "platform", None) == "rubika":
+        chat_id = getattr(message, "chat_id", None)
+        if chat_id is not None:
+            try:
+                await bot.send_message(chat_id, text, **kwargs)
+                return
+            except Exception as exc:
+                logger.exception("Rubika facade send failed")
+                # Retry only an explicit API rejection. A timeout may mean the
+                # first message was accepted, so retrying could duplicate it.
+                if getattr(exc, "error_code", None) is not None:
+                    try:
+                        # Last-resort text-only send via the native client:
+                        # no keyboard and no reply_to_message_id.
+                        await bot.client.send_message(str(chat_id), str(text))
+                        return
+                    except Exception:
+                        logger.exception("Rubika native text fallback failed")
+                return
+
     try:
         await message.answer(text, **kwargs)
     except Exception as exc:
-        logger.exception("Could not send mother-bot response")
+        logger.exception("Could not send bot response")
         # A platform may reject a keyboard payload while still accepting text.
         # Retry only explicit API errors; network timeouts could have sent already.
         if kwargs.get("reply_markup") is not None and getattr(exc, "error_code", None) is not None:
@@ -26,7 +51,7 @@ async def _answer(message, text, **kwargs):
             try:
                 await message.answer(text, **fallback)
             except Exception:
-                logger.exception("Text-only fallback failed for mother-bot response")
+                logger.exception("Text-only fallback failed for bot response")
 
 
 def register_main_handlers(bot: Bot, manager, state_key: str):
