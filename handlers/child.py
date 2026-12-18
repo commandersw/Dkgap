@@ -8,6 +8,27 @@ logger = logging.getLogger(__name__)
 
 
 async def _answer(message, text, **kwargs):
+    # Rubika's normalized Message.answer() always adds reply_to_message_id.
+    # Use the bound Bot facade so the platform renderer creates a native
+    # chat_keypad without relying on reply metadata for each update type.
+    bot = getattr(message, "bot", None)
+    if getattr(bot, "platform", None) == "rubika":
+        chat_id = getattr(message, "chat_id", None)
+        if chat_id is not None:
+            try:
+                await bot.send_message(chat_id, text, **kwargs)
+                return
+            except Exception as exc:
+                logger.exception("Rubika child-bot facade send failed")
+                # Do not retry transport timeouts: the first send may have landed.
+                if getattr(exc, "error_code", None) is not None:
+                    try:
+                        await bot.client.send_message(str(chat_id), str(text))
+                        return
+                    except Exception:
+                        logger.exception("Rubika child-bot native text fallback failed")
+                return
+
     try:
         await message.answer(text, **kwargs)
     except Exception as exc:
