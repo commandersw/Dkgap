@@ -150,7 +150,7 @@ class BotManager:
             if not is_platform_supported(platform):
                 raise RuntimeError(unsupported_platform_message(platform))
 
-            bot = Bot(token, platform=platform)
+            bot = create_bot(token, platform)
 
             task = asyncio.create_task(
                 self._run_managed_bot(bot, record),
@@ -217,7 +217,7 @@ class BotManager:
             await asyncio.sleep(delay)
             delay = min(delay * 2, 60.0)
 
-            current_bot = Bot(token, platform=platform)
+            current_bot = create_bot(token, platform)
             self.running[record.id] = (
                 current_bot,
                 asyncio.current_task(),
