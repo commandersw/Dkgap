@@ -16,6 +16,7 @@ def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
     @bot.command("panel")
     async def panel(message):
         if message.from_user and str(message.from_user.id) == owner_id:
+            manager.clear_state(bot_id, owner_id)
             await message.answer("⚙️ پنل مدیریت ربات", reply_markup=owner_keyboard())
         else:
             await message.answer("⛔ اجازه دسترسی به پنل را ندارید.")
