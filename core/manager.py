@@ -120,18 +120,19 @@ class BotManager:
                 return False, msg, None
 
             record = await self.db.get_bot(bot_id)
-            try:
-                await self.start_record(record)
-            except Exception:
-                logger.exception("Could not start newly registered bot id=%s", bot_id)
-                await self.db.set_active(bot_id, owner_id, False)
-                return False, (
-                    "توکن تأیید و ذخیره شد، اما اجرای ربات ناموفق بود. "
-                    "از بخش «ربات‌های من» وضعیت را بررسی و دوباره راه‌اندازی کن."
-                ), bot_id
+            if record and record.is_active:
+                try:
+                    await self.start_record(record)
+                except Exception:
+                    logger.exception("Could not start newly registered bot id=%s", bot_id)
+                    await self.db.set_active(bot_id, owner_id, False)
+                    return False, (
+                        "توکن تأیید و ذخیره شد، اما اجرای ربات ناموفق بود. "
+                        "از بخش «ربات‌های من» وضعیت را بررسی و دوباره راه‌اندازی کن."
+                    ), bot_id
 
             label = PLATFORM_LABELS.get(platform, platform)
-            return True, f"✅ ربات {label} @{me.username or me.first_name} ثبت و اجرا شد.", bot_id
+            return True, f"✅ ربات {label} @{me.username or me.first_name} ثبت شد. {msg}", bot_id
 
     async def get_owned_record(self, bot_id, owner_id):
         record = await self.db.get_bot(int(bot_id))
