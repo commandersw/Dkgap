@@ -16,8 +16,17 @@ logger = logging.getLogger(__name__)
 async def _answer(message, text, **kwargs):
     try:
         await message.answer(text, **kwargs)
-    except Exception:
+    except Exception as exc:
         logger.exception("Could not send mother-bot response")
+        # A platform may reject a keyboard payload while still accepting text.
+        # Retry only explicit API errors; network timeouts could have sent already.
+        if kwargs.get("reply_markup") is not None and getattr(exc, "error_code", None) is not None:
+            fallback = dict(kwargs)
+            fallback.pop("reply_markup", None)
+            try:
+                await message.answer(text, **fallback)
+            except Exception:
+                logger.exception("Text-only fallback failed for mother-bot response")
 
 
 def register_main_handlers(bot: Bot, manager, state_key: str):
