@@ -151,7 +151,7 @@ class Database:
                     )
                 )
                 if int(count or 0) >= limit:
-                    return False, "هر کاربر در این پلتفرم فقط می‌تواند ۲ ربات داشته باشد.", None
+                    return False, f"هر کاربر در این پلتفرم حداکثر {limit} ربات ثبت می‌کند.", None
 
                 user_active_count = await session.scalar(
                     select(func.count())
@@ -162,12 +162,7 @@ class Database:
                         BotRecord.is_active.is_(True),
                     )
                 )
-                if int(user_active_count or 0) >= active_limit:
-                    return (
-                        False,
-                        f"حداکثر {active_limit} ربات می‌تواند هم‌زمان فعال باشد. ابتدا یکی را متوقف کن.",
-                        None,
-                    )
+                can_activate = int(user_active_count or 0) < active_limit
 
                 active_count = await session.scalar(
                     select(func.count())
@@ -175,11 +170,7 @@ class Database:
                     .where(BotRecord.is_active.is_(True))
                 )
                 if int(active_count or 0) >= global_limit:
-                    return (
-                        False,
-                        f"ظرفیت فعلی ربات‌ساز ({global_limit} ربات روشن) تکمیل است.",
-                        None,
-                    )
+                    can_activate = False
 
                 row = BotRecord(
                     owner_id=str(owner_id),
@@ -190,11 +181,16 @@ class Database:
                     platform=platform,
                     encrypted_token=encrypted_token,
                     token_fingerprint=fingerprint,
-                    is_active=True,
+                    is_active=can_activate,
                 )
                 session.add(row)
                 await session.flush()
-                return True, "ربات ثبت شد.", row.id
+                if can_activate:
+                    return True, "ربات ثبت و آماده اجرا شد.", row.id
+                return True, (
+                    f"ربات ثبت شد؛ چون سقف {active_limit} ربات فعال پر است، "
+                    "فعلاً خاموش ذخیره شد. از فهرست ربات‌ها بعداً روشنش کن."
+                ), row.id
 
     async def set_active(self, bot_id, owner_id, active):
         async with self.sessions() as session:
