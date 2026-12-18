@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from peyk import Bot
-from config import MAIN_BOT_TOKEN, OWNER_ID, ENCRYPTION_KEY, DATABASE_URL, LOG_LEVEL, validate_config
+from config import MAIN_BOT_TOKEN, ENCRYPTION_KEY, DATABASE_URL, LOG_LEVEL, validate_config
 from database import Database
 from utils.security import TokenCipher
 from core.manager import BotManager
@@ -14,7 +14,7 @@ async def main():
     logger = logging.getLogger("dkgap")
     db = Database(DATABASE_URL)
     await db.initialize()
-    manager = BotManager(db, TokenCipher(ENCRYPTION_KEY), OWNER_ID)
+    manager = BotManager(db, TokenCipher(ENCRYPTION_KEY))
     main_bot = Bot(MAIN_BOT_TOKEN, platform="bale")
     try:
         me = await main_bot.me()
