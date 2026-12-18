@@ -18,7 +18,7 @@ from handlers.main import register_main_handlers
 
 async def _run_main_bot(bot, platform, logger):
     try:
-        await bot.run_async()
+        await bot.run_async(close_bots=False)
     except asyncio.CancelledError:
         raise
     except Exception:
