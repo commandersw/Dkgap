@@ -1,16 +1,14 @@
-"""تنظیمات اصلی ربات Dkgap."""
+"""تنظیمات عمومی Dkgap؛ اطلاعات محرمانه در config_local.py قرار می‌گیرند."""
+try:
+    import config_local as _local
+except ImportError:
+    _local = None
 
-# توکن را فقط در نسخه محلی این فایل روی گوشی وارد کن.
-# هرگز توکن را در GitHub منتشر نکن.
-BOT_TOKEN = ""
+BOT_TOKEN = getattr(_local, "BOT_TOKEN", "")
+OWNER_ID = int(getattr(_local, "OWNER_ID", 0))
+PUBLIC_ROOM_ID = int(getattr(_local, "PUBLIC_ROOM_ID", 0))
+DATABASE_PATH = getattr(_local, "DATABASE_PATH", "data/dkgap.sqlite3")
 
-# شناسه عددی مالک ربات
-OWNER_ID = 0
-
-# مسیر پایگاه داده SQLite
-DATABASE_PATH = "data/dkgap.sqlite3"
-
-# محدودیت‌های پروفایل
 MAX_NAME_LENGTH = 20
-MAX_CITY_LENGTH = 10
-MIN_PROFILE_AGE = 16
+MAX_POST_LENGTH = 1000
+MAX_REPORT_LENGTH = 300
