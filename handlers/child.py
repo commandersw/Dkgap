@@ -2,7 +2,7 @@ import asyncio
 import logging
 
 from peyk import Bot, F
-from keyboards import owner_keyboard, cancel_keyboard, confirm_delete_keyboard
+from keyboards import owner_keyboard, owner_entry_keyboard, cancel_keyboard, confirm_delete_keyboard
 
 logger = logging.getLogger(__name__)
 
@@ -54,16 +54,14 @@ def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
             return
 
         await manager.db.record_message(bot_id, str(user.id))
+        await _answer(message, "سلام! به ربات خوش آمدید. 🤖")
         if str(user.id) == owner_id:
             await _answer(
                 message,
-                "به پنل اختصاصی رباتت خوش آمدی. 🤖\n"
-                "از دکمه‌های زیر برای مدیریت ربات استفاده کن.\n"
-                "برای بازگشت به پنل، /panel را بزن.",
-                reply_markup=owner_keyboard(),
+                "شما مالک این ربات هستید.\n"
+                "برای مدیریت ربات می‌توانید دستور /panel را ارسال کنید یا از دکمه زیر استفاده کنید.",
+                reply_markup=owner_entry_keyboard(),
             )
-        else:
-            await _answer(message, "سلام! به ربات خوش آمدید.")
 
     @bot.command("panel")
     async def panel(message):
@@ -160,7 +158,9 @@ def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
                 await _answer(message, "حذف ربات لغو شد.", reply_markup=owner_keyboard())
             return
 
-        if text == "⚙️ مدیریت ربات":
+        if text == "🛠 پنل مدیریت":
+            await _answer(message, "پنل مدیریت ربات", reply_markup=owner_keyboard())
+        elif text == "⚙️ مدیریت ربات":
             stats = await manager.db.get_stats(bot_id)
             me = await bot.me()
             await _answer(
