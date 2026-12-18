@@ -6,6 +6,7 @@ from peyk import Bot
 
 from config import (
     DATABASE_URL,
+    ENCRYPTION_KEY,
     LOG_LEVEL,
     get_enabled_main_bots,
     validate_config,
@@ -85,7 +86,7 @@ async def main():
     db = Database(DATABASE_URL)
     await db.initialize()
 
-    manager = BotManager(db, TokenCipher(__import__("config").ENCRYPTION_KEY))
+    manager = BotManager(db, TokenCipher(ENCRYPTION_KEY))
     main_bots = []
     tasks = []
 
