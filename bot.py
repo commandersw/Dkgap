@@ -57,6 +57,11 @@ async def on_message(message: Message):
         )
         return
 
+    if text == "/cancel":
+        waiting_for.pop(user_id, None)
+        await message.reply("عملیات لغو شد.", components=main_menu())
+        return
+
     if waiting_for.get(user_id) == "support":
         if not text:
             await message.reply("لطفاً متن پیام پشتیبانی را بفرست.")
@@ -94,11 +99,6 @@ async def on_message(message: Message):
             "پیامت رو بنویس تا به‌صورت تیکت برای پشتیبانی ارسال بشه. "
             "برای لغو، /cancel رو بفرست."
         )
-        return
-
-    if text == "/cancel":
-        waiting_for.pop(user_id, None)
-        await message.reply("عملیات لغو شد.", components=main_menu())
         return
 
     if text == "گفتگوی گروهی":
