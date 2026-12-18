@@ -49,7 +49,7 @@ class BotManager:
             )
 
     async def register(self, owner_id, token, platform):
-        current = await self.db.list_bots(owner_id)
+        current = await self.db.list_bots(owner_id, platform=platform)
         if len(current) >= MAX_BOTS_PER_USER:
             return False, "⛔ هر کاربر حداکثر ۲ ربات دارد و اسلات‌های شما پر است.", None
 
