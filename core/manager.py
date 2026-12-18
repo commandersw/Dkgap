@@ -269,6 +269,7 @@ class BotManager:
                     record.id,
                     getattr(record, "platform", "bale"),
                 )
+                await self.db.set_active(record.id, record.owner_id, False)
 
     async def delete(self, bot_id, owner_id):
         record = await self.get_owned_record(bot_id, owner_id)
