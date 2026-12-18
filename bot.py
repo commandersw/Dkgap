@@ -14,6 +14,7 @@ from database import Database
 from utils.security import TokenCipher
 from core.manager import BotManager
 from handlers.main import register_main_handlers
+from utils.peyk_compat import install_polling_compat
 
 
 async def _run_main_bot(bot, platform, logger):
@@ -38,6 +39,7 @@ async def main():
         format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
     )
     logger = logging.getLogger("dkgap")
+    install_polling_compat()
 
     db = Database(DATABASE_URL)
     await db.initialize()
