@@ -2,7 +2,7 @@ import asyncio
 import logging
 import time
 
-from peyk import Bot
+from utils.bot_factory import create_bot
 from config import MAX_BOTS_PER_USER, PLATFORM_LABELS
 from database import BotRecord
 from sqlalchemy import select
@@ -68,7 +68,7 @@ class BotManager:
 
         candidate = None
         try:
-            candidate = Bot(token, platform=platform)
+            candidate = create_bot(token, platform)
             me = await asyncio.wait_for(candidate.me(), timeout=25)
             return candidate, me, "OK"
         except Exception as exc:
