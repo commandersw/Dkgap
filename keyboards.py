@@ -2,7 +2,7 @@ from peyk.keyboard import ReplyKeyboardBuilder
 
 
 def _build_keyboard(rows):
-    """Build a reply keyboard using Peyk 1.0.0's public builder API."""
+    """Build a platform-neutral reply keyboard using Peyk's public builder API."""
     keyboard = ReplyKeyboardBuilder()
     row_sizes = []
 
@@ -24,6 +24,14 @@ def main_keyboard():
     return _build_keyboard([
         ("➕ افزودن ربات", "🤖 ربات‌های من"),
         ("📖 راهنمای استفاده", "🎧 پشتیبانی"),
+    ])
+
+
+def platform_keyboard():
+    return _build_keyboard([
+        ("🟡 بله", "✈️ تلگرام"),
+        ("🟣 روبیکا", "🟢 سروش‌پلاس"),
+        ("انصراف",),
     ])
 
 
