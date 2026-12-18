@@ -16,6 +16,7 @@ from utils.security import TokenCipher
 from core.manager import BotManager
 from handlers.main import register_main_handlers
 from utils.peyk_compat import install_polling_compat
+from utils.platform_support import is_platform_supported, unsupported_platform_message
 
 
 async def _close_bot(bot, platform, logger):
@@ -66,7 +67,6 @@ async def _run_main_bot(token, platform, manager, logger):
         finally:
             await _close_bot(bot, platform, logger)
 
-        # Reset the backoff only after a stable run, otherwise increase it.
         if time.monotonic() - cycle_started >= 60:
             delay = 2.0
         await asyncio.sleep(delay)
@@ -96,6 +96,14 @@ async def main():
         # Verify each token independently. One platform's failure must not
         # prevent the other configured platforms from starting.
         for platform, token, label in enabled_configs:
+            if not is_platform_supported(platform):
+                logger.error(
+                    "Skipping main bot for %s: %s",
+                    label,
+                    unsupported_platform_message(platform),
+                )
+                continue
+
             candidate = None
             try:
                 candidate = Bot(token, platform=platform)
@@ -116,7 +124,7 @@ async def main():
 
         if not main_bots:
             raise RuntimeError(
-                "هیچ ربات مادری متصل نشد. توکن‌ها و سوییچ‌های config.py را بررسی کنید."
+                "هیچ ربات مادری متصل نشد. توکن‌ها، سوییچ‌ها و پلتفرم‌های پشتیبانی‌شده را بررسی کنید."
             )
 
         await manager.restore_active()
@@ -149,4 +157,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("\nDkgap stopped.")
+        print("\\nDkgap stopped.")
