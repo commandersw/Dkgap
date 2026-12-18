@@ -133,7 +133,7 @@ class Database:
                     )
                 )
                 if int(count or 0) >= limit:
-                    return False, "هر کاربر فقط می‌تواند ۲ ربات داشته باشد.", None
+                    return False, "هر کاربر در این پلتفرم فقط می‌تواند ۲ ربات داشته باشد.", None
 
                 active_count = await session.scalar(
                     select(func.count())
