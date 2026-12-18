@@ -2,7 +2,7 @@ import asyncio
 import logging
 import time
 
-from peyk import Bot
+from utils.bot_factory import create_bot
 
 from config import (
     DATABASE_URL,
@@ -15,7 +15,6 @@ from database import Database
 from utils.security import TokenCipher
 from core.manager import BotManager
 from handlers.main import register_main_handlers
-from utils.peyk_compat import install_polling_compat
 from utils.platform_support import is_platform_supported, unsupported_platform_message
 
 
@@ -42,7 +41,7 @@ async def _run_main_bot(token, platform, manager, logger):
         bot = None
         cycle_started = time.monotonic()
         try:
-            bot = Bot(token, platform=platform)
+            bot = create_bot(token, platform)
             me = await asyncio.wait_for(bot.me(), timeout=25)
             register_main_handlers(bot, manager, platform)
 
@@ -81,7 +80,6 @@ async def main():
         format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
     )
     logger = logging.getLogger("dkgap")
-    install_polling_compat()
 
     db = Database(DATABASE_URL)
     await db.initialize()
