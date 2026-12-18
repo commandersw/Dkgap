@@ -1,10 +1,10 @@
 import asyncio
 import logging
+import time
 
 from peyk import Bot
 
 from config import (
-    ENCRYPTION_KEY,
     DATABASE_URL,
     LOG_LEVEL,
     get_enabled_main_bots,
@@ -17,18 +17,59 @@ from handlers.main import register_main_handlers
 from utils.peyk_compat import install_polling_compat
 
 
-async def _run_main_bot(bot, platform, logger):
+async def _close_bot(bot, platform, logger):
+    if bot is None:
+        return
     try:
-        await bot.run_async(close_bots=False)
-    except asyncio.CancelledError:
-        raise
+        await bot.close()
     except Exception:
-        logger.exception("Main bot polling stopped on platform=%s", platform)
-    finally:
+        logger.exception("Could not close bot client on platform=%s", platform)
+
+
+async def _run_main_bot(token, platform, manager, logger):
+    """Run one mother bot with bounded restart backoff.
+
+    A failed polling preparation or a transient API failure must not silently
+    leave the platform online in the menu but offline in reality. A fresh Bot
+    instance is created for every attempt because a closed Peyk client cannot
+    safely be reused.
+    """
+    delay = 2.0
+
+    while True:
+        bot = None
+        cycle_started = time.monotonic()
         try:
-            await bot.close()
+            bot = Bot(token, platform=platform)
+            me = await asyncio.wait_for(bot.me(), timeout=25)
+            register_main_handlers(bot, manager, platform)
+
+            logger.info(
+                "Starting mother-bot polling: platform=%s username=@%s",
+                platform,
+                me.username or me.first_name or me.id,
+            )
+            await bot.run_async(close_bots=False)
+            logger.warning(
+                "Mother-bot polling ended; it will be restarted: platform=%s",
+                platform,
+            )
+        except asyncio.CancelledError:
+            raise
         except Exception:
-            logger.exception("Could not close main bot on platform=%s", platform)
+            logger.exception(
+                "Mother-bot polling failed: platform=%s; retrying in %.1f seconds",
+                platform,
+                delay,
+            )
+        finally:
+            await _close_bot(bot, platform, logger)
+
+        # Reset the backoff only after a stable run, otherwise increase it.
+        if time.monotonic() - cycle_started >= 60:
+            delay = 2.0
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 60.0)
 
 
 async def main():
@@ -44,35 +85,33 @@ async def main():
     db = Database(DATABASE_URL)
     await db.initialize()
 
-    manager = BotManager(db, TokenCipher(ENCRYPTION_KEY))
+    manager = BotManager(db, TokenCipher(__import__("config").ENCRYPTION_KEY))
     main_bots = []
+    tasks = []
 
     try:
         enabled_configs = get_enabled_main_bots()
 
-        # هر پلتفرم جداگانه بررسی می‌شود؛ خطای یک توکن، بقیه را متوقف نمی‌کند.
+        # Verify each token independently. One platform's failure must not
+        # prevent the other configured platforms from starting.
         for platform, token, label in enabled_configs:
             candidate = None
             try:
                 candidate = Bot(token, platform=platform)
                 me = await asyncio.wait_for(candidate.me(), timeout=25)
-                register_main_handlers(candidate, manager, platform)
-                main_bots.append((candidate, platform, label, me))
+                main_bots.append((platform, token, label, me))
                 logger.info(
                     "Main bot connected: platform=%s username=@%s",
                     platform,
-                    me.username or me.first_name,
+                    me.username or me.first_name or me.id,
                 )
             except Exception:
                 logger.exception(
                     "Could not connect main bot for %s; other platforms will continue.",
                     label,
                 )
-                if candidate is not None:
-                    try:
-                        await candidate.close()
-                    except Exception:
-                        pass
+            finally:
+                await _close_bot(candidate, platform, logger)
 
         if not main_bots:
             raise RuntimeError(
@@ -82,33 +121,25 @@ async def main():
         await manager.restore_active()
 
         logger.info(
-            "Dkgap started with %s main platform(s). "
-            "Each platform runs in its own asyncio task.",
+            "Dkgap started with %s main platform(s).",
             len(main_bots),
         )
 
         tasks = [
             asyncio.create_task(
-                _run_main_bot(bot, platform, logger),
+                _run_main_bot(token, platform, manager, logger),
                 name=f"dkgap-main-{platform}",
             )
-            for bot, platform, _, _ in main_bots
+            for platform, token, _, _ in main_bots
         ]
-
-        # استثنای یک polling باعث لغو task پلتفرم‌های دیگر نمی‌شود.
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        for (bot, platform, label, _), result in zip(main_bots, results):
-            if isinstance(result, BaseException) and not isinstance(
-                result, asyncio.CancelledError
-            ):
-                logger.error(
-                    "Main bot task failed: platform=%s label=%s error=%r",
-                    platform,
-                    label,
-                    result,
-                )
+        await asyncio.gather(*tasks)
 
     finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
         await manager.stop_all()
         await db.close()
 
