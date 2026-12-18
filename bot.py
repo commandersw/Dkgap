@@ -104,7 +104,7 @@ async def main():
 
             candidate = None
             try:
-                candidate = Bot(token, platform=platform)
+                candidate = create_bot(token, platform)
                 me = await asyncio.wait_for(candidate.me(), timeout=25)
                 main_bots.append((platform, token, label, me))
                 logger.info(
