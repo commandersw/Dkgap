@@ -125,6 +125,17 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
             "↩️ منوی اصلی",
         }
         if state == "awaiting_token" and text not in menu_buttons:
+            chat = getattr(message, "chat", None)
+            chat_type = getattr(chat, "type", "")
+            chat_type = getattr(chat_type, "value", chat_type)
+            if str(chat_type).lower() != "private":
+                await _answer(
+                    message,
+                    "برای امنیت، توکن ربات را فقط در گفت‌وگوی خصوصی با ربات مادر ارسال کن.",
+                    reply_markup=main_keyboard(),
+                )
+                return
+
             manager.clear_state(platform, uid)
             try:
                 ok, result, bot_id = await manager.register(uid, text, platform)
