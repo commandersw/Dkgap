@@ -1,36 +1,74 @@
 import asyncio
+import logging
 
 from peyk import Bot, F
 from keyboards import owner_keyboard, cancel_keyboard, confirm_delete_keyboard
+
+logger = logging.getLogger(__name__)
+
+
+async def _answer(message, text, **kwargs):
+    try:
+        await message.answer(text, **kwargs)
+    except Exception:
+        logger.exception("Could not send child-bot response")
 
 
 def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
     @bot.command("start")
     async def start(message):
+        if not manager.claim_message(bot_id, message):
+            return
         user = message.from_user
         if not user:
             return
+
         await manager.db.record_message(bot_id, str(user.id))
         if str(user.id) == owner_id:
-            await message.answer(
-                "به پنل اختصاصی رباتت خوش آمدی.\n"
-                "برای مدیریت از دکمه‌های زیر استفاده کن.",
+            await _answer(
+                message,
+                "به پنل اختصاصی رباتت خوش آمدی. 🤖\n"
+                "از دکمه‌های زیر برای مدیریت ربات استفاده کن.\n"
+                "برای بازگشت به پنل، /panel را بزن.",
                 reply_markup=owner_keyboard(),
             )
         else:
-            await message.answer("سلام! به ربات خوش آمدید.")
+            await _answer(message, "سلام! به ربات خوش آمدید.")
 
     @bot.command("panel")
     async def panel(message):
+        if not manager.claim_message(bot_id, message):
+            return
         user = message.from_user
         if user and str(user.id) == owner_id:
             manager.clear_state(bot_id, owner_id)
-            await message.answer("پنل مدیریت ربات", reply_markup=owner_keyboard())
+            await _answer(message, "پنل مدیریت ربات", reply_markup=owner_keyboard())
         else:
-            await message.answer("اجازه دسترسی به پنل مدیریت را ندارید.")
+            await _answer(message, "اجازه دسترسی به پنل مدیریت را ندارید.")
+
+    @bot.command("stats")
+    async def stats_command(message):
+        if not manager.claim_message(bot_id, message):
+            return
+        user = message.from_user
+        if not user or str(user.id) != owner_id:
+            await _answer(message, "اجازه دسترسی ندارید.")
+            return
+        stats = await manager.db.get_stats(bot_id)
+        await _answer(
+            message,
+            "📊 آمار ربات\n"
+            f"کل اعضا: {stats['users']}\n"
+            f"عضو جدید امروز: {stats['today_new']}\n"
+            f"فعال امروز: {stats['active_today']}\n"
+            f"مجموع پیام‌ها: {stats['messages']}",
+            reply_markup=owner_keyboard(),
+        )
 
     @bot.message(F.text)
     async def messages(message):
+        if not manager.claim_message(bot_id, message):
+            return
         user = message.from_user
         if not user or message.text is None:
             return
@@ -42,7 +80,7 @@ def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
         if text.startswith("/"):
             return
         if uid != owner_id:
-            await message.answer("پیامت دریافت شد.")
+            await _answer(message, "پیامت دریافت شد.")
             return
 
         state = manager.get_state(bot_id, uid)
@@ -50,22 +88,24 @@ def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
         if state == "broadcast":
             if text == "انصراف":
                 manager.clear_state(bot_id, uid)
-                await message.answer("ارسال همگانی لغو شد.", reply_markup=owner_keyboard())
+                await _answer(message, "ارسال همگانی لغو شد.", reply_markup=owner_keyboard())
                 return
 
             manager.clear_state(bot_id, uid)
             recipients = await manager.db.user_ids(bot_id)
             sent = failed = 0
-            await message.answer(f"ارسال پیام برای {len(recipients)} کاربر شروع شد...")
+            await _answer(message, f"ارسال پیام برای {len(recipients)} کاربر شروع شد...")
             for recipient in recipients:
                 try:
                     await bot.send_message(recipient, text)
                     sent += 1
-                    await asyncio.sleep(0.06)
+                    await asyncio.sleep(0.08)
                 except Exception:
                     failed += 1
+                    logger.debug("Broadcast failed for bot=%s recipient=%s", bot_id, recipient, exc_info=True)
 
-            await message.answer(
+            await _answer(
+                message,
                 "ارسال همگانی به پایان رسید.\n"
                 f"موفق: {sent}\nناموفق: {failed}",
                 reply_markup=owner_keyboard(),
@@ -75,53 +115,60 @@ def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
         if state == "delete_confirm":
             manager.clear_state(bot_id, uid)
             if text == "تأیید حذف":
-                await message.answer("درخواست حذف ثبت شد؛ ربات در حال حذف است.")
+                await _answer(message, "درخواست حذف ثبت شد؛ ربات در حال حذف است.")
                 asyncio.create_task(manager.delete(bot_id, owner_id))
             else:
-                await message.answer("حذف ربات لغو شد.", reply_markup=owner_keyboard())
+                await _answer(message, "حذف ربات لغو شد.", reply_markup=owner_keyboard())
             return
 
         if text == "⚙️ مدیریت ربات":
             stats = await manager.db.get_stats(bot_id)
             me = await bot.me()
-            await message.answer(
+            await _answer(
+                message,
                 f"مدیریت ربات @{me.username or 'bot'}\n\n"
                 "وضعیت: روشن\n"
                 f"تعداد اعضا: {stats['users']}\n"
                 f"عضو جدید امروز: {stats['today_new']}\n"
                 f"فعال امروز: {stats['active_today']}\n"
-                f"مجموع پیام‌ها: {stats['messages']}",
+                f"مجموع پیام‌ها: {stats['messages']}\n\n"
+                "برای توقف یا راه‌اندازی مجدد، از پنل ربات‌ساز مادر استفاده کن.",
                 reply_markup=owner_keyboard(),
             )
         elif text == "📊 آمار اعضا":
             stats = await manager.db.get_stats(bot_id)
-            await message.answer(
-                "آمار ربات\n"
+            await _answer(
+                message,
+                "📊 آمار ربات\n"
                 f"کل اعضا: {stats['users']}\n"
-                f"عضو امروز: {stats['today_new']}\n"
+                f"عضو جدید امروز: {stats['today_new']}\n"
                 f"فعال امروز: {stats['active_today']}\n"
                 f"مجموع پیام‌ها: {stats['messages']}",
                 reply_markup=owner_keyboard(),
             )
         elif text == "📢 ارسال همگانی":
             manager.set_state(bot_id, uid, "broadcast")
-            await message.answer(
+            await _answer(
+                message,
                 "متن پیام همگانی را ارسال کن.\n"
                 "برای لغو، «انصراف» را بزن یا /panel را ارسال کن.",
                 reply_markup=cancel_keyboard(),
             )
         elif text == "🗑️ حذف ربات":
             manager.set_state(bot_id, uid, "delete_confirm")
-            await message.answer(
-                "این عملیات دائمی است. برای حذف ربات، «تأیید حذف» را بفرست.\n"
+            await _answer(
+                message,
+                "این عملیات دائمی است و اطلاعات آماری ربات را هم پاک می‌کند.\n"
+                "برای حذف ربات، «تأیید حذف» را بفرست.\n"
                 "برای برگشت، «انصراف» را بزن.",
                 reply_markup=confirm_delete_keyboard(),
             )
         elif text == "انصراف":
             manager.clear_state(bot_id, uid)
-            await message.answer("به پنل مدیریت برگشتید.", reply_markup=owner_keyboard())
+            await _answer(message, "به پنل مدیریت برگشتید.", reply_markup=owner_keyboard())
         else:
-            await message.answer(
-                "برای نمایش پنل مدیریت /panel را ارسال کن.",
+            await _answer(
+                message,
+                "برای نمایش پنل مدیریت /panel و برای مشاهده آمار /stats را ارسال کن.",
                 reply_markup=owner_keyboard(),
             )
