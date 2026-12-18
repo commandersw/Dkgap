@@ -63,6 +63,12 @@ def delete_bot_keyboard(bot_id):
     ])
 
 
+def owner_entry_keyboard():
+    return _build_keyboard([
+        ("🛠 پنل مدیریت",),
+    ])
+
+
 def owner_keyboard():
     return _build_keyboard([
         ("⚙️ مدیریت ربات", "📊 آمار اعضا"),
