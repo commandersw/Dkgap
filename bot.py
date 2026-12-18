@@ -108,11 +108,6 @@ async def main():
 
     finally:
         await manager.stop_all()
-        for bot, _, _, _ in main_bots:
-            try:
-                await bot.close()
-            except Exception:
-                pass
         await db.close()
 
 
