@@ -1,18 +1,14 @@
 from peyk import Bot, F
 
 from config import PLATFORM_LABELS
-from keyboards import main_keyboard, platform_keyboard
-
-
-PLATFORM_BUTTONS = {
-    "🟡 بله": "bale",
-    "✈️ تلگرام": "telegram",
-    "🟣 روبیکا": "rubika",
-    "🟢 سروش‌پلاس": "splus",
-}
+from keyboards import main_keyboard
 
 
 def register_main_handlers(bot: Bot, manager, state_key: str):
+    # The user ID belongs to one messenger. Create child bots on this same platform.
+    platform = state_key
+    platform_label = PLATFORM_LABELS[platform]
+
     @bot.command("start")
     async def start(message):
         user = message.from_user
@@ -21,19 +17,16 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
         await message.answer(
             "سلام! 👋\n"
             "به ربات‌ساز دارکنایت خوش آمدید. 🤖\n\n"
-            "می‌توانی ربات اختصاصی خودت را در بله، تلگرام، روبیکا یا سروش‌پلاس بسازی.\n"
-            "هر کاربر حداکثر ۲ ربات می‌تواند داشته باشد.",
+            f"این نسخه روی پلتفرم {platform_label} فعال است.\n"
+            "هر کاربر در این پلتفرم حداکثر ۲ ربات اختصاصی می‌تواند داشته باشد.",
             reply_markup=main_keyboard(),
         )
 
     @bot.command("panel")
     async def panel(message):
         if message.from_user:
-            manager.clear_state(state_key, str(message.from_user.id))
-            await message.answer(
-                "منوی اصلی ربات‌ساز",
-                reply_markup=main_keyboard(),
-            )
+            manager.clear_state(platform, str(message.from_user.id))
+            await message.answer("منوی اصلی ربات‌ساز", reply_markup=main_keyboard())
 
     @bot.message(F.text)
     async def text_router(message):
@@ -43,85 +36,50 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
 
         uid = str(user.id)
         text = message.text.strip()
-        state = manager.get_state(state_key, uid)
+        state = manager.get_state(platform, uid)
 
         # Commands such as /panel must never be mistaken for bot tokens.
         if text.startswith("/"):
             return
 
-        if state == "awaiting_platform":
-            if text == "انصراف":
-                manager.clear_state(state_key, uid)
-                await message.answer(
-                    "افزودن ربات لغو شد.",
-                    reply_markup=main_keyboard(),
-                )
-                return
-
-            selected_platform = PLATFORM_BUTTONS.get(text)
-            if not selected_platform:
-                await message.answer(
-                    "لطفاً یکی از پلتفرم‌های نمایش‌داده‌شده را انتخاب کن.",
-                    reply_markup=platform_keyboard(),
-                )
-                return
-
-            manager.set_state(
-                state_key,
-                uid,
-                f"awaiting_token:{selected_platform}",
-            )
-            label = PLATFORM_LABELS[selected_platform]
-            await message.answer(
-                f"توکن ربات {label} را ارسال کن.\n"
-                "برای لغو، /panel را بزن.\n\n"
-                "توکن را فقط در همین گفت‌وگوی خصوصی با ربات مادر ارسال کن."
-            )
-            return
-
-        if state and state.startswith("awaiting_token:"):
-            selected_platform = state.split(":", 1)[1]
-            manager.clear_state(state_key, uid)
-            ok, result, _ = await manager.register(
-                uid,
-                text,
-                selected_platform,
-            )
+        if state == "awaiting_token":
+            manager.clear_state(platform, uid)
+            _, result, _ = await manager.register(uid, text, platform)
             await message.answer(result, reply_markup=main_keyboard())
             return
 
         if text == "➕ افزودن ربات":
-            bots = await manager.db.list_bots(uid)
+            bots = await manager.db.list_bots(uid, platform=platform)
             if len(bots) >= 2:
                 await message.answer(
-                    "⛔ هر دو اسلات شما پر است. ابتدا یکی از ربات‌هایت را از پنل همان ربات حذف کن.",
+                    "⛔ هر دو اسلات شما در این پلتفرم پر است. "
+                    "ابتدا یکی از ربات‌هایت را از پنل همان ربات حذف کن.",
                     reply_markup=main_keyboard(),
                 )
                 return
 
-            manager.set_state(state_key, uid, "awaiting_platform")
+            manager.set_state(platform, uid, "awaiting_token")
             await message.answer(
-                f"پلتفرم ربات جدید را انتخاب کن.\nاسلات‌های استفاده‌شده: {len(bots)}/2",
-                reply_markup=platform_keyboard(),
+                f"توکن ربات {platform_label} را ارسال کن.\n"
+                f"اسلات‌های استفاده‌شده در {platform_label}: {len(bots)}/2\n"
+                "برای لغو، /panel را بزن.\n\n"
+                "توکن را فقط در همین گفت‌وگوی خصوصی با ربات مادر ارسال کن."
             )
 
         elif text == "🤖 ربات‌های من":
-            bots = await manager.db.list_bots(uid)
+            bots = await manager.db.list_bots(uid, platform=platform)
             if not bots:
                 await message.answer(
-                    "هنوز رباتی ثبت نکرده‌ای.",
+                    f"هنوز رباتی در پلتفرم {platform_label} ثبت نکرده‌ای.",
                     reply_markup=main_keyboard(),
                 )
                 return
 
-            lines = ["🤖 ربات‌های شما:"]
+            lines = [f"🤖 ربات‌های شما در {platform_label}:"]
             for item in bots:
-                platform = getattr(item, "platform", "bale") or "bale"
-                label = PLATFORM_LABELS.get(platform, platform)
                 status = "🟢 روشن" if item.is_active else "⚫ خاموش"
                 lines.append(
-                    f"\n#{item.id} | {label} | "
-                    f"@{item.username or item.display_name} | {status}"
+                    f"\n#{item.id} | @{item.username or item.display_name} | {status}"
                 )
                 if item.username and platform == "bale":
                     lines.append(f"https://ble.ir/{item.username}")
@@ -129,20 +87,16 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                     lines.append(f"https://t.me/{item.username}")
 
             lines.append(f"\nاسلات‌ها: {len(bots)}/2")
-            await message.answer(
-                "\n".join(lines),
-                reply_markup=main_keyboard(),
-            )
+            await message.answer("\n".join(lines), reply_markup=main_keyboard())
 
         elif text == "📖 راهنمای استفاده":
             await message.answer(
                 "📖 راهنمای استفاده\n"
-                "۱. از منوی افزودن ربات، پلتفرم را انتخاب کن.\n"
-                "۲. توکن همان پلتفرم را ارسال کن.\n"
+                f"۱. این ربات‌ساز روی {platform_label} کار می‌کند.\n"
+                "۲. «افزودن ربات» را بزن و توکن ربات همین پلتفرم را ارسال کن.\n"
                 "۳. پس از تأیید توکن، ربات اختصاصی اجرا می‌شود.\n"
-                "۴. در ربات اختصاصی /start یا /panel را بزن.\n\n"
-                "پلتفرم‌ها: بله، تلگرام، روبیکا و سروش‌پلاس.\n"
-                "هر کاربر حداکثر ۲ ربات دارد.",
+                "۴. در ربات اختصاصی /start یا /panel را بزن.\n"
+                "هر کاربر در هر پلتفرم حداکثر ۲ ربات دارد.",
                 reply_markup=main_keyboard(),
             )
 
