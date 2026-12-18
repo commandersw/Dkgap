@@ -18,6 +18,7 @@ def register_main_handlers(bot: Bot, manager):
     @bot.command("panel")
     async def panel(message):
         if message.from_user:
+            manager.clear_state(0, str(message.from_user.id))
             await message.answer("منوی اصلی ربات‌ساز", reply_markup=main_keyboard())
 
     @bot.message(F.text)
