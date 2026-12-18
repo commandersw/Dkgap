@@ -117,7 +117,14 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
             await _answer(message, "عملیات لغو شد.", reply_markup=main_keyboard())
             return
 
-        if state == "awaiting_token":
+        menu_buttons = {
+            "➕ افزودن ربات",
+            "🤖 ربات‌های من",
+            "📖 راهنمای استفاده",
+            "🎧 پشتیبانی",
+            "↩️ منوی اصلی",
+        }
+        if state == "awaiting_token" and text not in menu_buttons:
             manager.clear_state(platform, uid)
             try:
                 ok, result, bot_id = await manager.register(uid, text, platform)
@@ -131,6 +138,8 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                 return
             await _answer(message, result, reply_markup=main_keyboard())
             return
+        if state == "awaiting_token" and text in menu_buttons:
+            manager.clear_state(platform, uid)
 
         if state and state.startswith("delete_confirm:"):
             try:
