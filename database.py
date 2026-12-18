@@ -58,14 +58,14 @@ class Database:
         async with self.sessions() as s:
             return await s.get(BotRecord, bot_id)
 
-    async def add_bot(self, owner_id, me, encrypted_token, fingerprint, limit=2):
+    async def add_bot(self, owner_id, me, encrypted_token, fingerprint, limit=2, global_limit=100):
         async with self.sessions() as s:
             async with s.begin():
                 exists = await s.scalar(select(BotRecord).where(BotRecord.token_fingerprint == fingerprint))
                 if exists: return False, "این توکن قبلاً ثبت شده است.", None
                 count = await s.scalar(select(func.count()).select_from(BotRecord).where(BotRecord.owner_id == str(owner_id)))
                 if int(count or 0) >= limit: return False, "هر کاربر فقط می‌تواند ۲ ربات داشته باشد.", None
-                row = BotRecord(owner_id=str(owner_id), bot_user_id=str(me.id), username=me.username or "",
+                active_count = await s.scalar(select(func.count()).select_from(BotRecord).where(BotRecord.is_active.is_(True)))\n                if int(active_count or 0) >= global_limit: return False, f\"ظرفیت فعلی ربات‌ساز ({global_limit} ربات روشن) تکمیل است.\", None\n                row = BotRecord(owner_id=str(owner_id), bot_user_id=str(me.id), username=me.username or \"\",
                     display_name=me.first_name or "", encrypted_token=encrypted_token,
                     token_fingerprint=fingerprint, is_active=True)
                 s.add(row)
@@ -79,7 +79,7 @@ class Database:
 
     async def delete_bot(self, bot_id, owner_id):
         async with self.sessions() as s:
-            result = await s.execute(delete(BotRecord).where(BotRecord.id == bot_id, BotRecord.owner_id == str(owner_id)))
+            await s.execute(delete(BotUser).where(BotUser.bot_id == bot_id))\n            result = await s.execute(delete(BotRecord).where(BotRecord.id == bot_id, BotRecord.owner_id == str(owner_id)))
             await s.commit()
             return bool(result.rowcount)
 
