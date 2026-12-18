@@ -2,12 +2,13 @@ import logging
 
 from peyk import Bot, F
 
-from config import PLATFORM_LABELS, MAX_BOTS_PER_USER
+from config import PLATFORM_LABELS, MAX_BOTS_PER_USER, MAX_ACTIVE_BOTS_PER_USER
 from keyboards import (
     main_keyboard,
     bot_list_keyboard,
     bot_actions_keyboard,
     delete_bot_keyboard,
+    settings_keyboard,
 )
 
 logger = logging.getLogger(__name__)
@@ -105,14 +106,18 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
         if not user:
             return
         manager.clear_state(platform, str(user.id))
-        await _answer(
-            message,
-            "سلام! 👋\n"
-            "به ربات‌ساز دارکنایت خوش آمدید. 🤖\n\n"
-            f"این نسخه روی پلتفرم {platform_label} فعال است.\n"
-            f"هر کاربر در این پلتفرم حداکثر {MAX_BOTS_PER_USER} ربات اختصاصی می‌تواند داشته باشد.",
-            reply_markup=main_keyboard(),
+        total_count, active_count = await manager.db.bot_counts(str(user.id), platform)
+        first_name = getattr(user, "first_name", None) or getattr(user, "username", None) or "کاربر"
+        welcome = (
+            f"سلام {first_name} عزیز، خیلی خوش اومدی به ربات‌ساز دارکنایت!\n"
+            "میتونی از طریق دکمه‌های کیبوردی تغییراتت رو انجام بدی (: \n\n"
+            f"ربات در پلتفرم {platform_label} ران می‌باشد.\n"
+            f"تعداد ربات‌های فعال شما: {active_count}/{MAX_ACTIVE_BOTS_PER_USER}\n"
+            f"تعداد ربات‌های ثبت‌شده: {total_count}/{MAX_BOTS_PER_USER}\n"
+            "━━━━━━━━━━━━━━\n"
+            "دارکنایت استدیو؛ شما لایق بهترین‌ها هستید."
         )
+        await _answer(message, welcome, reply_markup=main_keyboard())
 
     @bot.command("panel")
     async def panel(message):
@@ -205,7 +210,17 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
             await show_bot_list(message, uid)
             return
 
-        if text == "➕ افزودن ربات":
+        if text == "⚙️ تنظیمات ربات":
+            manager.clear_state(platform, uid)
+            await _answer(message, "⚙️ تنظیمات ربات\nیکی از بخش‌های زیر را انتخاب کن:", reply_markup=settings_keyboard())
+            return
+
+        if text == "↩️ بازگشت به منوی اصلی":
+            manager.clear_state(platform, uid)
+            await _answer(message, "منوی اصلی", reply_markup=main_keyboard())
+            return
+
+        if text in {"➕ افزودن ربات", "➕ افزودن ربات جدید"}:
             records = await manager.db.list_bots(uid, platform=platform)
             if len(records) >= MAX_BOTS_PER_USER:
                 await _answer(
@@ -220,13 +235,13 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
             await _answer(
                 message,
                 f"توکن ربات {platform_label} را ارسال کن.\n"
-                f"اسلات‌های استفاده‌شده: {len(records)}/{MAX_BOTS_PER_USER}\n"
-                "برای لغو، «انصراف» یا /panel را بزن.\n\n"
-                "توکن را فقط در گفت‌وگوی خصوصی با ربات مادر ارسال کن.",
+                f"ربات‌های ثبت‌شده: {len(records)}/{MAX_BOTS_PER_USER}\n"
+                "⚠️ پیام حاوی توکن پس از دریافت باید از گفت‌وگو حذف شود؛ توکن را فقط در چت خصوصی بفرست.\n"
+                "برای لغو، «انصراف» یا /panel را بزن.",
             )
             return
 
-        if text == "📖 راهنمای استفاده":
+        if text in {"📖 راهنمای استفاده", "📖 راهنما"}:
             await _answer(
                 message,
                 "📖 راهنمای استفاده\n"
