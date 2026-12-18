@@ -92,13 +92,12 @@ class Database:
     async def close(self):
         await self.engine.dispose()
 
-    async def list_bots(self, owner_id: str):
+    async def list_bots(self, owner_id: str, platform: str | None = None):
         async with self.sessions() as session:
-            rows = await session.scalars(
-                select(BotRecord)
-                .where(BotRecord.owner_id == str(owner_id))
-                .order_by(BotRecord.id)
-            )
+            query = select(BotRecord).where(BotRecord.owner_id == str(owner_id))
+            if platform:
+                query = query.where(BotRecord.platform == platform)
+            rows = await session.scalars(query.order_by(BotRecord.id))
             return list(rows)
 
     async def get_bot(self, bot_id: int):
@@ -128,7 +127,10 @@ class Database:
                 count = await session.scalar(
                     select(func.count())
                     .select_from(BotRecord)
-                    .where(BotRecord.owner_id == str(owner_id))
+                    .where(
+                        BotRecord.owner_id == str(owner_id),
+                        BotRecord.platform == platform,
+                    )
                 )
                 if int(count or 0) >= limit:
                     return False, "هر کاربر فقط می‌تواند ۲ ربات داشته باشد.", None
