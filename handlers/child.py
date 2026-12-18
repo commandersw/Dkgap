@@ -1,7 +1,7 @@
 import asyncio
 
 from peyk import Bot, F
-from keyboards import owner_keyboard, action_cancel_keyboard
+from keyboards import owner_keyboard, cancel_keyboard, confirm_delete_keyboard
 
 
 def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
@@ -108,14 +108,14 @@ def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
             await message.answer(
                 "متن پیام همگانی را ارسال کن.\n"
                 "برای لغو، «انصراف» را بزن یا /panel را ارسال کن.",
-                reply_markup=action_cancel_keyboard(),
+                reply_markup=cancel_keyboard(),
             )
         elif text == "🗑️ حذف ربات":
             manager.set_state(bot_id, uid, "delete_confirm")
             await message.answer(
                 "این عملیات دائمی است. برای حذف ربات، «تأیید حذف» را بفرست.\n"
                 "برای برگشت، «انصراف» را بزن.",
-                reply_markup=action_cancel_keyboard(),
+                reply_markup=confirm_delete_keyboard(),
             )
         elif text == "انصراف":
             manager.clear_state(bot_id, uid)
