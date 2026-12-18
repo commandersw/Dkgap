@@ -5,3 +5,4 @@ aiosqlite>=0.20
 asyncpg>=0.29
 cryptography>=42.0
 python-dotenv>=1.0
+pysoroush==0.2.3
